@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { readJsonObject } from "@/server/jsonBody";
-import { getMainDb, getReviewDb } from "@/server/write";
-import { findUnpublishedMatch, type UnpublishedCandidate } from "@/dances";
-import { ObjectId, Db } from "mongodb";
+import { addDance, listedStepsheets } from "@/server/catalogue/addDance";
+import { editor, getLinedanceDb, getReviewDb } from "@/server/write";
 import { JSDOM } from "jsdom";
 
 // ── Scrape a single CopperKnob stepsheet page ─────────────────────────────────
@@ -66,20 +65,8 @@ async function scrapeStepsheet(url: string) {
   return { danceName, choreographers, difficulty, songTitle, artist };
 }
 
-// ── Resolve choreographer name → ID (create if missing) ──────────────────────
-
-async function resolveChoreographer(db: Db, name: string): Promise<string> {
-  const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const existing = await db
-    .collection("choreographers")
-    .findOne({ name: { $regex: new RegExp(`^${escaped}$`, "i") } });
-  if (existing) return existing._id.toString();
-  const id = new ObjectId().toHexString();
-  await db.collection("choreographers").insertOne({ _id: id as never, name: name.trim() });
-  return id;
-}
-
 // ── POST /api/admin/dances/bulk-import ────────────────────────────────────────
+// Adds one stepsheet's dance to the catalogue (linedance), or fills in the one that's already there.
 // Process one dance at a time. Rate limiting is handled client-side.
 
 export async function POST(req: NextRequest) {
@@ -90,15 +77,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "stepsheetUrl is required" }, { status: 400 });
   }
 
-  const db = await getMainDb();
+  const db = await getLinedanceDb();
 
-  // ── 1. Check if this URL already exists in the dances collection ───────────
-  const existsByUrl = await db.collection("dances").findOne({ stepsheet: stepsheetUrl } as never);
-  if (existsByUrl) {
-    return NextResponse.json({
-      status: "exists",
-      danceName: existsByUrl.danceName as string,
-    });
+  // ── 1. Nothing to fetch when the catalogue already lists this stepsheet ────
+  if ((await listedStepsheets(db, [stepsheetUrl])).length) {
+    return NextResponse.json({ status: "exists", danceName: null });
   }
 
   // ── 2. Scrape the stepsheet page ───────────────────────────────────────────
@@ -118,75 +101,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ status: "error", danceName: null, message: "Could not parse dance name" });
   }
 
-  // ── 3. Resolve choreographer names to IDs ──────────────────────────────────
+  // ── 3. Add it ──────────────────────────────────────────────────────────────
   // Prefer scraped names (captures all collaborators); fall back to override if scrape found nothing
-  const choreographerNames = scrapedChoreos.filter(Boolean).length > 0
-    ? scrapedChoreos.filter(Boolean)
-    : choreographerOverride
-    ? [choreographerOverride]
-    : [];
+  const names = scrapedChoreos.filter(Boolean);
+  try {
+    const result = await addDance(db, {
+      danceName,
+      choreographers: names.length ? names : typeof choreographerOverride === "string" ? [choreographerOverride] : [],
+      difficulty,
+      stepsheetUrl,
+      tracks: songTitle ? [{ name: songTitle, artists: artist ? [artist] : [] }] : [],
+    }, await editor());
 
-  const choreographerIds = await Promise.all(
-    choreographerNames.map((n: string) => resolveChoreographer(db, n))
-  );
-
-  // ── 4. Check if a dance with this name + same choreographer already exists ──
-  const existsByName = choreographerIds.length > 0
-    ? await db.collection("dances").findOne({
-      danceName: { $regex: new RegExp(`^${danceName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
-      choreographers: choreographerIds[0],
-          } as never)
-    : null;
-
-  if (existsByName) {
-    // Dance exists under a different URL — add the new URL as an alternate
-    const existing = existsByName;
-    const existingUrls: string[] = Array.isArray(existing.stepsheetUrls) ? existing.stepsheetUrls as string[] : [];
-    if (!existingUrls.includes(stepsheetUrl)) {
-      await db.collection("dances").updateOne(
-        { _id: existing._id },
-        { $addToSet: { stepsheetUrls: stepsheetUrl } } as never
-      );
+    if (result.outcome === "published") {
+      // Published in the catalogue first, then taken off the review list, so it's never in neither
+      await (await getReviewDb()).collection("dances").deleteOne({ _id: result.danceId, reviewKind: "unpublished" } as never);
+      return NextResponse.json({ status: "created", danceName: result.danceName, message: "Published an unpublished dance, keeping its id" });
     }
-    return NextResponse.json({
-      status: "url_added",
-      danceName: existing.danceName as string,
-      message: `Alternate URL added (primary: ${existing.stepsheet as string})`,
-    });
+    if (result.outcome === "added") {
+      return NextResponse.json({ status: "created", danceName: result.danceName, ...(result.possibleDuplicates ? { message: "Might be a duplicate: see Catalogue, Duplicates" } : {}) });
+    }
+    return NextResponse.json({ status: result.stepsheetAdded ? "url_added" : "exists", danceName: result.danceName });
+  } catch (e) {
+    return NextResponse.json({ status: "error", danceName, message: e instanceof Error ? e.message : "Couldn't add it" });
   }
-
-  // ── 5. Keep the scraped song on the dance ─────────────────────────────────
-  // No track is matched here, so no track document is created (no placeholder tracks);
-  // primaryTrack stays empty until a real track is matched (ldco-database decision 7).
-  const songArtists: { song: string; artist: string }[] = songTitle ? [{ song: songTitle, artist }] : [];
-
-  // ── 6. Create the new dance ────────────────────────────────────────────────
-  // ldco ids are strings (ldco-database decision 5), never ObjectIds. An unpublished dance waiting in ldco-reviews
-  // with the same name and a shared choreographer is published in place, keeping its id (decision 26).
-  const reviews = await getReviewDb();
-  const unpublished = findUnpublishedMatch(
-    { title: danceName, choreographerIds, choreographerNames },
-    await reviews.collection<UnpublishedCandidate>("dances")
-      .find({ reviewKind: "unpublished" } as never, { projection: { danceName: 1, choreographers: 1, unresolvedChoreographers: 1 } })
-      .toArray(),
-  );
-  const danceId = unpublished?._id ?? new ObjectId().toHexString();
-  await db.collection("dances").insertOne({
-    _id: danceId as never,
-    danceName: danceName.trim(),
-    choreographers: choreographerIds,
-    stepsheet: stepsheetUrl,
-    stepsheetUrls: [],
-    difficulty: difficulty?.trim() || "Beginner",
-    primaryTrack: "",
-    tracks: [],
-    songArtists,
-  });
-  if (unpublished) {
-    // Inserted into ldco first, then removed from review, so it's never in neither
-    await reviews.collection("dances").deleteOne({ _id: danceId, reviewKind: "unpublished" } as never);
-    return NextResponse.json({ status: "created", danceName, message: "Published an unpublished dance, keeping its id" });
-  }
-
-  return NextResponse.json({ status: "created", danceName });
 }
