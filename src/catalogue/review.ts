@@ -44,7 +44,11 @@ export function planCatalogueMerge(keep: Dance, others: Dance[]) {
   if (!keep.levels?.length) { const from = others.find((o) => o.levels?.length); if (from) for (const f of LEVEL) set[f] = (from as unknown as Record<string, unknown>)[f] ?? null; }
   if (!keep.songArtists?.length) { const from = others.find((o) => o.songArtists?.length); if (from) set.songArtists = from.songArtists; }
   if (!keep.tracks?.length) { const from = others.find((o) => o.tracks?.length); if (from) set.tracks = from.tracks; }
-  if (!keep.choreographerIds?.length) { const from = others.find((o) => o.choreographerIds?.length); if (from) set.choreographerIds = from.choreographerIds; }
+  if (!keep.choreographerIds?.length) { const from = others.find((o) => o.choreographerIds?.length); if (from) {
+    set.choreographerIds = from.choreographerIds;
+    // A submission with no linked choreographer only has the credit someone typed, so the credit comes with them
+    if (keep.unpublished && !from.unpublished && !blank(from.credit)) set.credit = from.credit;
+  } }
   // A merged-in dance from the feed is published, so the kept one is too
   if (keep.unpublished && others.some((o) => !o.unpublished)) set.unpublished = false;
   // The date fields follow the dates, if the merge filled one
@@ -54,6 +58,18 @@ export function planCatalogueMerge(keep: Dance, others: Dance[]) {
   if (JSON.stringify(notStated) !== JSON.stringify([...(keep.notStated ?? [])].sort())) set.notStated = notStated;
   const ids = [...new Set(others.flatMap((o) => [o._id, ...(o.ldcoIds ?? []), ...(o.mergedFrom ?? [])]).map(String))];
   return { set, addIds: ids };
+}
+
+/** What a merge gave the kept dance (dance_merges.gained), so an undo can take exactly that back. */
+export function gainedBy(keep: Dance, { set, addIds }: ReturnType<typeof planCatalogueMerge>) {
+  const k = keep as unknown as Record<string, unknown>;
+  const filledKeys = Object.keys(set).filter((f) => !["stepsheets", "notStated"].includes(f));
+  return {
+    stepsheets: ((set.stepsheets as { url: string }[] | undefined) ?? []).map((s) => s.url).filter((u) => !(keep.stepsheets ?? []).some((s) => s.url === u)),
+    ids: addIds,
+    filled: Object.fromEntries(filledKeys.map((f) => [f, set[f]])),
+    before: Object.fromEntries(filledKeys.map((f) => [f, k[f] ?? null])),
+  };
 }
 
 const summary = { danceName: 1, count: 1, wall: 1, levels: 1, levelQualifier: 1, danceType: 1, choreographerIds: 1, songArtists: 1, choreographedIn: 1, published: 1, publishedSource: 1, publishedBy: 1, stepsheets: 1, unpublished: 1, notStated: 1, credit: 1, editedFields: 1 };
@@ -123,17 +139,10 @@ export async function mergeDanceRecords(db: WriteDbLike, keep: Dance, others: Da
   const candidates = db.collection<{ _id: string; danceIds: string[]; status: string }>("merge_candidates");
   const keepId = String(keep._id);
   const merge = others.map((o) => String(o._id));
-  const { set, addIds } = planCatalogueMerge(keep, others);
+  const plan = planCatalogueMerge(keep, others);
+  const { set, addIds } = plan;
   const now = new Date();
-  // What the kept dance gains, so an undo can give exactly that back
-  const k = keep as unknown as Record<string, unknown>;
-  const filledKeys = Object.keys(set).filter((f) => !["stepsheets", "notStated", "unpublished"].includes(f));
-  const gained = {
-    stepsheets: ((set.stepsheets as { url: string }[] | undefined) ?? []).map((s) => s.url).filter((u) => !(keep.stepsheets ?? []).some((s) => s.url === u)),
-    ids: addIds,
-    filled: Object.fromEntries(filledKeys.map((f) => [f, set[f]])),
-    before: Object.fromEntries(filledKeys.map((f) => [f, k[f] ?? null])),
-  };
+  const gained = gainedBy(keep, plan);
   // The removed records first, whole, so nothing is lost even if a later step fails
   await db.collection("dance_merges").bulkWrite(others.map((o) => ({ replaceOne: { filter: { _id: o._id }, replacement: { into: keep._id, rule, ...(candidateId ? { candidateId } : {}), by, doc: o, gained, at: now }, upsert: true } })) as never);
   await dances.updateOne({ _id: keepId }, { ...(Object.keys(set).length ? { $set: { ...set, editedAt: now, editedBy: by } } : {}), $addToSet: { ldcoIds: { $each: addIds }, mergedFrom: { $each: addIds } } } as never);
