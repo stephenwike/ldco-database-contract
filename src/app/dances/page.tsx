@@ -149,7 +149,7 @@ function SectionHeader({ label, subtitle }: { label: string; subtitle?: string }
 
 function ChoreographerTags({ values, onChange }: { values: string[]; onChange: (v: string[]) => void }) {
   const [input, setInput] = useState("");
-  const [suggestions, setSuggestions] = useState<{ id: string; name: string }[]>([]);
+  const [suggestions, setSuggestions] = useState<{ _id: string; name: string }[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -170,7 +170,7 @@ function ChoreographerTags({ values, onChange }: { values: string[]; onChange: (
     if (!val.trim()) { setSuggestions([]); setShowSuggestions(false); return; }
     debounceRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/choreographers?q=${encodeURIComponent(val)}`);
+        const res = await fetch(`/api/catalogue/choreographers?q=${encodeURIComponent(val)}`);
         const data = await res.json();
         if (Array.isArray(data)) {
           setSuggestions(data.filter((c: { name: string }) =>
@@ -242,7 +242,7 @@ function ChoreographerTags({ values, onChange }: { values: string[]; onChange: (
           overflow: "hidden",
         }}>
           {suggestions.map((s) => (
-            <button key={s.id} type="button"
+            <button key={s._id} type="button"
               onMouseDown={(e) => { e.preventDefault(); add(s.name); }}
               style={{
                 display: "block", width: "100%", textAlign: "left",
@@ -680,6 +680,8 @@ function ApprovePanel({
         difficulty: difficulty.trim(),
         stepsheetUrl: stepsheetUrl.trim(),
       }, additionalTracks);
+    } catch (e) {
+      setErrors({ submit: e instanceof Error ? e.message : "Couldn't save it." });
     } finally { setSubmitting(false); }
   }
 
@@ -945,6 +947,8 @@ function ApprovePanel({
         </div>
       </div>
 
+      {errors.submit && <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: 0, padding: "0 20px 14px" }}>{errors.submit}</p>}
+
       {/* ── Footer ── */}
       <div style={{
         padding: "12px 20px", borderTop: "1px solid var(--border)",
@@ -1050,17 +1054,30 @@ const BLANK_DANCE: PendingDance = {
   submittedAt: new Date().toISOString(),
 };
 
-function NewDanceCard({ onDone }: { onDone: () => void }) {
+interface Added {
+  outcome: "added" | "published" | "updated" | "exists";
+  danceId: string;
+  danceName: string;
+  possibleDuplicates: number;
+}
+
+const OUTCOMES: Record<Added["outcome"], string> = {
+  added: "is in the catalogue now, so apps can find it.",
+  published: "was waiting unpublished. It's published now, with the same id.",
+  updated: "was already in the catalogue. Its missing details were filled in.",
+  exists: "was already in the catalogue, so nothing changed.",
+};
+
+function NewDanceCard({ onDone, onAdded }: { onDone: () => void; onAdded: (added: Added) => void }) {
   async function handleConfirm(track: TrackInput, overrides: DanceOverrides, additionalTracks: TrackInput[]) {
     const res = await fetch("/api/dances", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ track, overrides, additionalTracks }),
     });
-    if (!res.ok) {
-      const body = await res.json().catch(() => ({}));
-      throw new Error(body.error ?? `Server error ${res.status}`);
-    }
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error ?? `Server error ${res.status}`);
+    onAdded(body);
     onDone();
   }
 
@@ -1073,6 +1090,7 @@ export default function DancesPage() {
   const [dances, setDances] = useState<PendingDance[]>([]);
   const [loading, setLoading] = useState(true);
   const [showNewDance, setShowNewDance] = useState(false);
+  const [added, setAdded] = useState<Added | null>(null);
 
   useEffect(() => {
     fetch("/api/dances")
@@ -1084,7 +1102,7 @@ export default function DancesPage() {
   const addButton = (
     <button
       type="button"
-      onClick={() => setShowNewDance(true)}
+      onClick={() => { setAdded(null); setShowNewDance(true); }}
       disabled={showNewDance}
       style={{
         padding: "6px 14px", borderRadius: 8, fontSize: 13, fontWeight: 600,
@@ -1100,7 +1118,13 @@ export default function DancesPage() {
   return (
     <PageShell title="Pending Dances" count={dances.length} loading={loading} actions={addButton}>
       {showNewDance && (
-        <NewDanceCard onDone={() => setShowNewDance(false)} />
+        <NewDanceCard onDone={() => setShowNewDance(false)} onAdded={setAdded} />
+      )}
+      {added && (
+        <p role="status" style={{ fontSize: 13, color: "var(--text-primary)", margin: "0 0 12px" }}>
+          <a href={`/catalogue/dances/${added.danceId}`} style={{ color: "var(--accent-text)", fontWeight: 600 }}>{added.danceName}</a> {OUTCOMES[added.outcome]}
+          {added.possibleDuplicates > 0 && <> It might be a duplicate: <a href="/catalogue/duplicates" style={{ color: "var(--accent-text)" }}>check the duplicates page</a>.</>}
+        </p>
       )}
       {dances.length === 0 && !loading && !showNewDance
         ? <EmptyState message="No dances pending review." />

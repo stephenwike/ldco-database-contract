@@ -28,6 +28,7 @@ const REASONS: Record<string, string> = {
   "same-name-and-choreographer-song-differs": "Same name and choreographer, different song",
   "both-ldco-dances-match-one-staged-dance": "Two catalogue records match one stepsheet",
   "same-name-and-choreographer-several": "Same name and choreographer, several possible dances",
+  "same-name-unpublished": "Same name as a submission with no linked choreographer",
   "same-name-and-choreographer-song-differs-feed": "Same name and choreographer, different song (from the feed)",
 };
 const reasonText = (r: string) => REASONS[r] ?? r.replace(/-/g, " ");

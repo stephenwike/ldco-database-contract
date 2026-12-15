@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { readJsonObject } from "@/server/jsonBody";
-import { ObjectId, Db } from "mongodb";
-import { getMainDb } from "@/server/write";
+import type { Db } from "mongodb";
+import { addDance } from "@/server/catalogue/addDance";
+import { editor, getLinedanceDb, getMainDb, getReviewDb } from "@/server/write";
 
-// ── Shared helpers (mirrors logic in dances/[id]/route.ts) ───────────────────
+// ── Shared helpers ───────────────────────────────────────────────────────────
 
 type TrackDoc = { _id: string } & Record<string, unknown>;
 
@@ -18,21 +19,7 @@ interface TrackInput {
   preview_url?: string | null;
 }
 
-async function resolveChoreographer(db: Db, name: string): Promise<string> {
-  const escaped = name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const existing = await db
-    .collection("choreographers")
-    .findOne({ name: { $regex: new RegExp(`^${escaped}$`, "i") } });
-  if (existing) return existing._id.toString();
-  const id = new ObjectId().toHexString();
-  await db.collection("choreographers").insertOne({ _id: id as never, name: name.trim() });
-  return id;
-}
-
-// Only a matched Spotify track becomes a track document. A manually typed song has no real track,
-// so it is kept on the dance in songArtists instead of creating a placeholder (ldco-database decision 7).
-const toSongArtist = (t: TrackInput) => ({ song: t.name, artist: (t.artists ?? []).join(", ") });
-
+// Spotify's own facts about a picked track (its length and ISRC), which apps still read from ldco.tracks
 async function upsertTrack(db: Db, t: TrackInput): Promise<string> {
   if (!t.spotifyId) throw new Error("upsertTrack requires a Spotify track");
   const trackId = t.spotifyId;
@@ -77,7 +64,7 @@ export async function GET() {
   })));
 }
 
-// ── POST /api/admin/dances — create a dance directly (admin-entered) ──────────
+// ── POST /api/dances — add a dance to the catalogue (linedance), or fill in the one that's already there ──────────
 
 export async function POST(req: Request) {
   try {
@@ -85,55 +72,29 @@ export async function POST(req: Request) {
     if (body instanceof NextResponse) return body;
     const { track, overrides, additionalTracks } = body;
 
-    if (!overrides?.danceName?.trim()) {
+    if (typeof overrides?.danceName !== "string" || !overrides.danceName.trim()) {
       return NextResponse.json({ error: "danceName is required" }, { status: 400 });
     }
-
-    const db = await getMainDb();
-
-    // Resolve choreographers
-    const choreographerNames: string[] = Array.isArray(overrides?.choreographers)
-      ? overrides.choreographers.filter(Boolean)
-      : [];
-    const choreographerIds = await Promise.all(
-      choreographerNames.map((n: string) => resolveChoreographer(db, n))
-    );
-
-    // Upsert primary track (Spotify picks only; typed-in songs go to songArtists)
-    let primaryTrackId = "";
-    const songArtists: { song: string; artist: string }[] = [];
-    if (track?.name) {
-      const t = track as TrackInput;
-      if (t.spotifyId) primaryTrackId = await upsertTrack(db, t);
-      else songArtists.push(toSongArtist(t));
+    const stepsheetUrl = String(overrides.stepsheetUrl ?? "").trim();
+    if (stepsheetUrl && !/^https?:\/\/\S+$/i.test(stepsheetUrl)) {
+      return NextResponse.json({ error: "The stepsheet must be a web address (https://…)." }, { status: 400 });
     }
 
-    // Upsert additional tracks
-    const additionalTrackIds: string[] = [];
-    if (Array.isArray(additionalTracks)) {
-      for (const at of additionalTracks as TrackInput[]) {
-        if (!at?.name) continue;
-        if (at.spotifyId) additionalTrackIds.push(await upsertTrack(db, at));
-        else songArtists.push(toSongArtist(at));
-      }
-    }
+    const tracks = [track, ...(Array.isArray(additionalTracks) ? additionalTracks : [])].filter((t): t is TrackInput => !!t?.name);
+    const ldco = await getMainDb();
+    for (const t of tracks) if (t.spotifyId) await upsertTrack(ldco, t);
 
-    // ldco ids are strings (ldco-database decision 5), never ObjectIds
-    const danceId = new ObjectId().toHexString();
-    const allTrackIds = [...new Set([primaryTrackId, ...additionalTrackIds].filter(Boolean))];
+    const result = await addDance(await getLinedanceDb(), {
+      danceName: overrides.danceName,
+      choreographers: Array.isArray(overrides.choreographers) ? overrides.choreographers.filter((n: unknown) => typeof n === "string") : [],
+      difficulty: String(overrides.difficulty ?? ""),
+      stepsheetUrl,
+      tracks,
+    }, await editor());
+    // Published now, so it's off the review list
+    if (result.outcome === "published") await (await getReviewDb()).collection("dances").deleteOne({ _id: result.danceId, reviewKind: "unpublished" } as never);
 
-    await db.collection("dances").insertOne({
-      _id: danceId as never,
-      danceName: overrides.danceName.trim(),
-      choreographers: choreographerIds,
-      stepsheet: overrides?.stepsheetUrl?.trim() || "",
-      difficulty: overrides?.difficulty?.trim() || "Beginner",
-      primaryTrack: primaryTrackId,
-      tracks: allTrackIds,
-      ...(songArtists.length ? { songArtists } : {}),
-    });
-
-    return NextResponse.json({ ok: true, danceId });
+    return NextResponse.json({ ok: true, ...result });
   } catch (e: unknown) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
