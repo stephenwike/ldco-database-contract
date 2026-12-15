@@ -156,6 +156,7 @@ __export(contract_exports, {
   findDance: () => findDance,
   findOrCreateChoreographer: () => findOrCreateChoreographer,
   findUnpublishedMatch: () => findUnpublishedMatch,
+  gainedBy: () => gainedBy,
   gapsOf: () => gapsOf,
   inScope: () => inScope,
   isPaid: () => isPaid,
@@ -2358,7 +2359,10 @@ function planCatalogueMerge(keep, others) {
   }
   if (!keep.choreographerIds?.length) {
     const from = others.find((o) => o.choreographerIds?.length);
-    if (from) set.choreographerIds = from.choreographerIds;
+    if (from) {
+      set.choreographerIds = from.choreographerIds;
+      if (keep.unpublished && !from.unpublished && !blank(from.credit)) set.credit = from.credit;
+    }
   }
   if (keep.unpublished && others.some((o) => !o.unpublished)) set.unpublished = false;
   if ("choreographedIn" in set || "published" in set) Object.assign(set, yearFields({ ...keep, ...set }));
@@ -2367,6 +2371,16 @@ function planCatalogueMerge(keep, others) {
   if (JSON.stringify(notStated) !== JSON.stringify([...keep.notStated ?? []].sort())) set.notStated = notStated;
   const ids = [...new Set(others.flatMap((o) => [o._id, ...o.ldcoIds ?? [], ...o.mergedFrom ?? []]).map(String))];
   return { set, addIds: ids };
+}
+function gainedBy(keep, { set, addIds }) {
+  const k = keep;
+  const filledKeys = Object.keys(set).filter((f) => !["stepsheets", "notStated"].includes(f));
+  return {
+    stepsheets: (set.stepsheets ?? []).map((s) => s.url).filter((u) => !(keep.stepsheets ?? []).some((s) => s.url === u)),
+    ids: addIds,
+    filled: Object.fromEntries(filledKeys.map((f) => [f, set[f]])),
+    before: Object.fromEntries(filledKeys.map((f) => [f, k[f] ?? null]))
+  };
 }
 var summary = { danceName: 1, count: 1, wall: 1, levels: 1, levelQualifier: 1, danceType: 1, choreographerIds: 1, songArtists: 1, choreographedIn: 1, published: 1, publishedSource: 1, publishedBy: 1, stepsheets: 1, unpublished: 1, notStated: 1, credit: 1, editedFields: 1 };
 async function listDanceCandidates(db, { reason, page = 0, size = 20 }) {
@@ -2421,16 +2435,10 @@ async function mergeDanceRecords(db, keep, others, by, rule, candidateId) {
   const candidates = db.collection("merge_candidates");
   const keepId = String(keep._id);
   const merge = others.map((o) => String(o._id));
-  const { set, addIds } = planCatalogueMerge(keep, others);
+  const plan = planCatalogueMerge(keep, others);
+  const { set, addIds } = plan;
   const now = /* @__PURE__ */ new Date();
-  const k = keep;
-  const filledKeys = Object.keys(set).filter((f) => !["stepsheets", "notStated", "unpublished"].includes(f));
-  const gained = {
-    stepsheets: (set.stepsheets ?? []).map((s) => s.url).filter((u) => !(keep.stepsheets ?? []).some((s) => s.url === u)),
-    ids: addIds,
-    filled: Object.fromEntries(filledKeys.map((f) => [f, set[f]])),
-    before: Object.fromEntries(filledKeys.map((f) => [f, k[f] ?? null]))
-  };
+  const gained = gainedBy(keep, plan);
   await db.collection("dance_merges").bulkWrite(others.map((o) => ({ replaceOne: { filter: { _id: o._id }, replacement: { into: keep._id, rule, ...candidateId ? { candidateId } : {}, by, doc: o, gained, at: now }, upsert: true } })));
   await dances.updateOne({ _id: keepId }, { ...Object.keys(set).length ? { $set: { ...set, editedAt: now, editedBy: by } } : {}, $addToSet: { ldcoIds: { $each: addIds }, mergedFrom: { $each: addIds } } });
   await dances.deleteMany({ _id: { $in: merge } });
@@ -2992,6 +3000,7 @@ var COLLECTION_HASHES = collections;
   findDance,
   findOrCreateChoreographer,
   findUnpublishedMatch,
+  gainedBy,
   gapsOf,
   inScope,
   isPaid,
