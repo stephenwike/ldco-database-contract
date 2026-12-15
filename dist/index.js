@@ -135,6 +135,7 @@ import {
   findDance,
   findOrCreateChoreographer,
   findUnpublishedMatch,
+  gainedBy,
   gapsOf,
   inScope,
   isPaid,
@@ -176,7 +177,7 @@ import {
   unmatchedEntries,
   updateDance,
   yearFields
-} from "./chunk-IXKN6G7G.js";
+} from "./chunk-ZIWXQFUI.js";
 export {
   APP_DANCE_FIELDS,
   BldEventTemplatesSchema,
@@ -314,6 +315,7 @@ export {
   findDance,
   findOrCreateChoreographer,
   findUnpublishedMatch,
+  gainedBy,
   gapsOf,
   inScope,
   isPaid,

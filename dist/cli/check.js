@@ -6,7 +6,7 @@ import {
   inScope,
   scopeFromPackageJson,
   unmatchedEntries
-} from "../chunk-IXKN6G7G.js";
+} from "../chunk-ZIWXQFUI.js";
 
 // src/cli/check.ts
 import { readFileSync } from "fs";

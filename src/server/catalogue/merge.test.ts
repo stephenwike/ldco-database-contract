@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { MongoClient, type Db } from "mongodb";
+import { mergeDanceRecords, resolveDances } from "@/catalogue";
 import { mergeRecords } from "./merge";
 import { undoChoreographerMerge, undoDanceMerge, undoTrackMerge } from "./undo";
 
@@ -50,6 +51,57 @@ test("two dances: one kept whole in dance_merges, its id leads to the kept one, 
   const after = await col("dances").findOne({ _id: "k1" });
   assert.equal(after.stepsheets.length, 1);
   assert.ok(!(after.ldcoIds ?? []).includes("l1"));
+});
+
+const sheet = (n: number) => ({ url: `https://www.copperknob.co.uk/stepsheets/${n}/x`, lang: null });
+const leadsTo = async (id: string) => (await resolveDances(db as never, [id])).get(id)?._id ?? null;
+
+test("three dances merged at once: undoing one leaves the others merged, and undoing all restores the first", async (t) => {
+  if (!client) return t.skip("needs the local database (MONGODB_URI on localhost, running)");
+  const blank = { danceName: "Trio", nameKey: "trio", levels: [], count: null, wall: null, choreographerIds: [], songArtists: [] };
+  const docs = [
+    { ...blank, _id: "t1", stepsheets: [sheet(11)] },
+    { ...blank, _id: "t2", count: 32, ldcoIds: ["t2old"], stepsheets: [sheet(12), sheet(14)] },
+    { ...blank, _id: "t3", count: 48, wall: 4, stepsheets: [sheet(13), sheet(14)] },
+  ];
+  for (const order of [["t2", "t3"], ["t3", "t2"]]) {
+    await col("dances").deleteMany({ _id: /^t/ });
+    await col("dances").insertMany(structuredClone(docs));
+    const [a, b, c] = await col("dances").find({ _id: /^t/ }).sort({ _id: 1 }).toArray();
+    await mergeDanceRecords(db as never, a, [b, c], "test", "test");
+    assert.equal((await col("dances").findOne({ _id: "t1" })).count, 32);
+
+    const [first, second] = order;
+    assert.equal((await undoDanceMerge(db, first, "test")).status, 200);
+    assert.equal(await leadsTo(first), first);
+    assert.equal(await leadsTo(second), "t1", "the one still merged leads to the kept dance");
+    assert.equal(await leadsTo("t2old"), first === "t2" ? "t2" : "t1", "and so do its older ids");
+    const kept = await col("dances").findOne({ _id: "t1" });
+    const still = docs.find((d) => d._id === second)!;
+    assert.deepEqual(kept.stepsheets.map((s: { url: string }) => s.url).sort(), [sheet(11), ...still.stepsheets].map((s) => s.url).sort());
+    assert.equal(kept.count, still.count, "its blanks are filled from the one still merged");
+    assert.equal(kept.wall, still.wall);
+
+    assert.equal((await undoDanceMerge(db, second, "test")).status, 200);
+    const alone = await col("dances").findOne({ _id: "t1" });
+    assert.deepEqual([alone.stepsheets, alone.count, alone.wall, alone.ldcoIds], [[sheet(11)], null, null, []]);
+    assert.equal(await leadsTo(second), second);
+  }
+});
+
+test("undo hides a submission again and gives it its own credit back", async (t) => {
+  if (!client) return t.skip("needs the local database (MONGODB_URI on localhost, running)");
+  const base = { danceName: "Homerun", nameKey: "homerun", levels: [], count: null, wall: null, songArtists: [] };
+  await col("dances").insertMany([
+    { ...base, _id: "s1", unpublished: true, credit: "Schwartz", choreographerIds: [], stepsheets: [] },
+    { ...base, _id: "s2", credit: "Ray Swartz", choreographerIds: ["rs"], stepsheets: [sheet(21)] },
+  ]);
+  await mergeRecords(db, "dances", "s1", "s2", "test");
+  const kept = await col("dances").findOne({ _id: "s1" });
+  assert.deepEqual([kept.unpublished, kept.credit], [false, "Ray Swartz"]);
+  await undoDanceMerge(db, "s2", "test");
+  const after = await col("dances").findOne({ _id: "s1" });
+  assert.deepEqual([after.unpublished, after.credit, after.choreographerIds], [true, "Schwartz", []]);
 });
 
 test("two tracks: the lost one becomes a stub, its dances move, and undo moves them back", async (t) => {

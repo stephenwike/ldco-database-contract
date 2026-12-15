@@ -33,3 +33,11 @@ test("an unpublished event dance merged with its copperknob sheet is published",
   const { set } = planMerge(dance({ _id: "k", unpublished: true }), [dance({ _id: "o", stepsheets: [{ url: "u", lang: null }] })]);
   assert.equal(set.unpublished, false);
 });
+
+test("a submission merged with the real dance takes its credit along with its choreographers", () => {
+  const typed = { _id: "k", unpublished: true, credit: "Schwartz", choreographerIds: [] };
+  const real = dance({ _id: "o", credit: "Ray Swartz", choreographerIds: ["rs"] });
+  assert.equal(planMerge(dance(typed), [real]).set.credit, "Ray Swartz");
+  assert.equal(planMerge(dance({ ...typed, unpublished: undefined }), [real]).set.credit, undefined, "a published dance's credit is never overwritten");
+  assert.equal(planMerge(dance({ ...typed, choreographerIds: ["x"] }), [real]).set.credit, undefined, "nor one with a linked choreographer");
+});

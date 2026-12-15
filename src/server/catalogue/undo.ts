@@ -1,4 +1,5 @@
 import type { Db } from "mongodb";
+import { gainedBy, planCatalogueMerge } from "@/catalogue";
 
 // Undoing merges in the linedance catalogue. Every merge kept what it replaced, so each can be put back:
 //   dances          a removed record comes back from dance_merges; the kept one gives back the stepsheets and ids it
@@ -52,8 +53,12 @@ export async function listMerges(db: Db, kind: string, page = 0, size = 30) {
 }
 
 /** Puts back a dance merged into another. */
+/**
+ * Undoes one dance merge. Dances merged together in one go share one record of what the kept dance gained, so the ones
+ * still merged are planned again without this one: the kept dance keeps what they gave it, and their record is updated.
+ */
 export async function undoDanceMerge(db: Db, removedId: string, by: string) {
-  const merges = db.collection<{ _id: string; into: string; doc: { _id: string; stepsheets?: { url: string }[]; ldcoIds?: string[]; mergedFrom?: string[] } & Record<string, unknown>; gained?: { stepsheets?: string[]; ids?: string[]; before?: Record<string, unknown>; filled?: Record<string, unknown> } }>("dance_merges");
+  const merges = db.collection<{ _id: string; into: string; at?: Date; doc: { _id: string; stepsheets?: { url: string }[]; ldcoIds?: string[]; mergedFrom?: string[] } & Record<string, unknown>; gained?: { stepsheets?: string[]; ids?: string[]; before?: Record<string, unknown>; filled?: Record<string, unknown> } }>("dance_merges");
   const m = await merges.findOne({ _id: removedId });
   if (!m) return { status: 404, error: "That merge isn't on record (already undone?)." };
   const dances = db.collection<{ _id: string } & Record<string, unknown>>("dances");
@@ -61,15 +66,32 @@ export async function undoDanceMerge(db: Db, removedId: string, by: string) {
   const keep = await dances.findOne({ _id: m.into });
   if (!keep) return { status: 409, error: "The dance it was merged into is gone (merged again?). Undo that first." };
   const notes: Notes = [];
-  const urls = m.gained?.stepsheets ?? (m.doc.stepsheets ?? []).map((s) => s.url);
-  const ids = m.gained?.ids ?? [m.doc._id, ...(m.doc.ldcoIds ?? []), ...(m.doc.mergedFrom ?? [])].map(String);
+  const ids = [m.doc._id, ...(m.doc.ldcoIds ?? []), ...(m.doc.mergedFrom ?? [])].map(String);
+  let urls = m.gained?.stepsheets ?? (m.doc.stepsheets ?? []).map((s) => s.url);
   const set: Record<string, unknown> = {};
+  const together = m.gained && m.at ? await merges.find({ into: m.into, at: m.at, _id: { $ne: removedId } }).toArray() : [];
+  let regained: ReturnType<typeof gainedBy> | null = null;
   if (m.gained?.filled && m.gained.before) {
     // A blank the merge filled goes back to blank, unless it was changed since
-    for (const [f, v] of Object.entries(m.gained.filled)) if (JSON.stringify(keep[f]) === JSON.stringify(v)) set[f] = m.gained.before[f] ?? null; else notes.push(`${f} was changed after the merge, so it's left as it is.`);
+    const changed = new Set<string>();
+    for (const [f, v] of Object.entries(m.gained.filled)) {
+      if (JSON.stringify(keep[f]) === JSON.stringify(v)) set[f] = m.gained.before[f] ?? null;
+      else { changed.add(f); notes.push(`${f} was changed after the merge, so it's left as it is.`); }
+    }
+    if (together.length) {
+      // The kept dance as it was before they were merged, then merged again with only the ones that stay
+      const before = { ...keep, ...set, stepsheets: ((keep.stepsheets as { url: string }[] | undefined) ?? []).filter((s) => !urls.includes(s.url)) };
+      const plan = planCatalogueMerge(before as never, together.map((x) => x.doc) as never);
+      for (const f of changed) delete plan.set[f];
+      regained = gainedBy(before as never, plan);
+      Object.assign(set, regained.filled);
+      const stay = new Set(regained.stepsheets);
+      urls = urls.filter((u) => !stay.has(u));
+    }
   } else notes.push("This merge didn't record which blanks it filled on the kept dance; check its count, wall, level, song and dates.");
   await dances.insertOne(m.doc);
   await dances.updateOne({ _id: m.into }, { ...(Object.keys(set).length ? { $set: set } : {}), $pull: { stepsheets: { url: { $in: urls } }, ldcoIds: { $in: ids }, mergedFrom: { $in: ids } } } as never);
+  if (regained) await merges.updateMany({ _id: { $in: together.map((x) => x._id) } }, { $set: { gained: regained } } as never);
   const now = new Date();
   await db.collection<{ _id: string }>("merge_candidates").updateOne({ _id: `undone:${pairId(m.into, removedId)}` }, { $set: { danceIds: [m.into, removedId], reason: "merge undone", confidence: null, status: "rejected", resolvedAt: now, resolvedBy: by } }, { upsert: true });
   await db.collection<{ _id: string }>("dance_merge_undos").updateOne({ _id: removedId }, { $set: { merge: m, by, at: now } }, { upsert: true });
