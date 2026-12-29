@@ -1,6 +1,7 @@
 import { MongoClient, type Db } from "mongodb";
 import { getServerSession } from "next-auth";
 import { authOptions, signInConfigured } from "./auth";
+import { assertPreviewDatabase } from "./previewDatabase";
 
 declare global {
   var _ldcoWriteClient: Promise<MongoClient> | undefined;
@@ -19,7 +20,9 @@ function writeUri(): string {
 }
 
 export async function getWriteDb(name: string): Promise<Db> {
-  globalThis._ldcoWriteClient ??= new MongoClient(writeUri()).connect().catch((e) => {
+  const uri = writeUri();
+  assertPreviewDatabase(uri); // on the preview, only the test cluster
+  globalThis._ldcoWriteClient ??= new MongoClient(uri).connect().catch((e) => {
     globalThis._ldcoWriteClient = undefined;
     throw e;
   });
