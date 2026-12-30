@@ -3,7 +3,7 @@ import type { NextAuthOptions } from "next-auth";
 // Signing in through ldco-auth (decision 30; line-dance-manager-admin docs/phase-2-sign-in.md): the same LDCO account
 // as the website, Line Dance Manager and the DJ Feed, through ldco-auth's OAuth flow with PKCE. Who may do what is
 // checked on the server from ldco.user_roles (src/proxy.ts), never taken from the session.
-//   LDCO_AUTH_URL             https://auth.beyondlinedance.com
+//   LDCO_AUTH_URL             https://auth.linedancecolorado.com
 //   LDCO_OAUTH_CLIENT_ID      this app's client in ldco-auth (OAUTH_CLIENT_DATABASE_ID there)
 //   LDCO_OAUTH_CLIENT_SECRET  and its secret (OAUTH_CLIENT_DATABASE_SECRET there)
 //   NEXTAUTH_SECRET           signs this app's own session cookie; NEXTAUTH_URL is this app's address
