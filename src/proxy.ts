@@ -1,16 +1,9 @@
-import { timingSafeEqual } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
-import { signInConfigured } from "@/server/auth";
+import { missingSignInSettings } from "@/server/auth";
 import { allowed } from "@/server/access";
 
-function safeEqual(a: string, b: string): boolean {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
-
-// A browser sends a signed-in cookie (or remembered Basic credentials) with requests other sites make too, so a change
+// A browser sends a signed-in cookie with requests other sites make too, so a change
 // (anything but a read) must come from this app's own pages: the browser's Sec-Fetch-Site, or failing that the Origin.
 function fromThisApp(request: NextRequest): boolean {
   if (request.method === "GET" || request.method === "HEAD") return true;
@@ -45,25 +38,18 @@ async function signedIn(request: NextRequest): Promise<NextResponse> {
   return NextResponse.next();
 }
 
-// Until sign-in through ldco-auth is set up: HTTP Basic with the one shared password, as before.
-function sharedPassword(request: NextRequest): NextResponse {
-  const password = process.env.ADMIN_PASSWORD;
-  if (!password) return new NextResponse("ADMIN_PASSWORD is not configured.", { status: 503 });
-  const header = request.headers.get("authorization") ?? "";
-  if (header.startsWith("Basic ")) {
-    const decoded = Buffer.from(header.slice(6), "base64").toString();
-    const given = decoded.slice(decoded.indexOf(":") + 1);
-    if (safeEqual(given, password)) return NextResponse.next();
-  }
-  return new NextResponse("Authentication required.", {
-    status: 401,
-    headers: { "WWW-Authenticate": 'Basic realm="ldco-database"' },
-  });
-}
-
+// ldco-auth is the only way in (decision 30). Missing settings close the app rather than open it, and the message
+// names only which settings, never their values.
 export async function proxy(request: NextRequest) {
   if (!fromThisApp(request)) return new NextResponse("Changes must come from this app's own pages.", { status: 403 });
-  return signInConfigured() ? signedIn(request) : sharedPassword(request);
+  const missing = missingSignInSettings();
+  if (missing.length) {
+    return new NextResponse(`Sign-in through ldco-auth isn't set up here. Missing: ${missing.join(", ")}.`, {
+      status: 503,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }
+  return signedIn(request);
 }
 
 // /api/contract has its own bearer-token check and must stay reachable by CI builds.
