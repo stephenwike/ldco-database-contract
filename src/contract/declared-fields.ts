@@ -94,6 +94,24 @@ export const declaredFields: Record<string, Record<string, string>> = {
     guaranteedList:
       "z.array(z.strictObject({ key: z.string(), danceId: z.string().nullable(), displayName: z.string(), count: z.number(), requestors: z.array(z.string()), difficulty: z.string().nullable(), songName: z.string().nullable(), songArtist: z.string().nullable(), durationMs: z.number().nullable(), weightedScore: z.number().optional() })).nullable().optional()",
     playlistFinalized: "z.boolean().optional()",
+    // What the personal site shows and sells, set in the admin (decision 34). Money is in cents, as Stripe takes
+    // it. series groups repeats of one event (e.g. "intermediate-social"), so the site can send the series' page
+    // to its next event. onWebsite false or missing keeps an event off the site; registration closes at salesEnd,
+    // or when the schedule's event ends.
+    series: "z.string().optional()",
+    description: "z.string().optional()",
+    priceCents: "z.number().int().nonnegative().optional()",
+    addOns:
+      "z.array(z.strictObject({ id: z.string(), name: z.string(), priceCents: z.number().int().nonnegative(), description: z.string().optional() })).optional()",
+    salesEnd: "bsonDate.optional()",
+    onWebsite: "z.boolean().optional()",
+  },
+
+  // What a registrant bought (decision 34): the ids of the event's addOns they chose, and the total charged in
+  // cents. Registrations from before it keep `catering`.
+  "ldco-events.event_registrations": {
+    addOns: "z.array(z.string()).optional()",
+    amountCents: "z.number().int().nonnegative().optional()",
   },
 
   // Provisional instructors (decision 25). A user who starts or claims an instructor profile works in a

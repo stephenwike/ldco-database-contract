@@ -980,6 +980,8 @@ declare const LdcoEventsEventRegistrationsSchema: z.ZodObject<{
     updatedAt: z.ZodOptional<z.ZodDate>;
     catering: z.ZodOptional<z.ZodBoolean>;
     stripeSessionId: z.ZodOptional<z.ZodNull>;
+    addOns: z.ZodOptional<z.ZodArray<z.ZodString>>;
+    amountCents: z.ZodOptional<z.ZodNumber>;
 }, z.core.$strict>;
 type LdcoEventsEventRegistrations = z.infer<typeof LdcoEventsEventRegistrationsSchema>;
 
@@ -1008,6 +1010,17 @@ declare const LdcoEventsEventsSchema: z.ZodObject<{
         weightedScore: z.ZodOptional<z.ZodNumber>;
     }, z.core.$strict>>>>;
     playlistFinalized: z.ZodOptional<z.ZodBoolean>;
+    series: z.ZodOptional<z.ZodString>;
+    description: z.ZodOptional<z.ZodString>;
+    priceCents: z.ZodOptional<z.ZodNumber>;
+    addOns: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        name: z.ZodString;
+        priceCents: z.ZodNumber;
+        description: z.ZodOptional<z.ZodString>;
+    }, z.core.$strict>>>;
+    salesEnd: z.ZodOptional<z.ZodDate>;
+    onWebsite: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strict>;
 type LdcoEventsEvents = z.infer<typeof LdcoEventsEventsSchema>;
 
@@ -2662,6 +2675,8 @@ declare const collections: {
             updatedAt: zod.ZodOptional<zod.ZodDate>;
             catering: zod.ZodOptional<zod.ZodBoolean>;
             stripeSessionId: zod.ZodOptional<zod.ZodNull>;
+            addOns: zod.ZodOptional<zod.ZodArray<zod.ZodString>>;
+            amountCents: zod.ZodOptional<zod.ZodNumber>;
         }, zod_v4_core.$strict>;
     };
     readonly "ldco-events.events": {
@@ -2692,6 +2707,17 @@ declare const collections: {
                 weightedScore: zod.ZodOptional<zod.ZodNumber>;
             }, zod_v4_core.$strict>>>>;
             playlistFinalized: zod.ZodOptional<zod.ZodBoolean>;
+            series: zod.ZodOptional<zod.ZodString>;
+            description: zod.ZodOptional<zod.ZodString>;
+            priceCents: zod.ZodOptional<zod.ZodNumber>;
+            addOns: zod.ZodOptional<zod.ZodArray<zod.ZodObject<{
+                id: zod.ZodString;
+                name: zod.ZodString;
+                priceCents: zod.ZodNumber;
+                description: zod.ZodOptional<zod.ZodString>;
+            }, zod_v4_core.$strict>>>;
+            salesEnd: zod.ZodOptional<zod.ZodDate>;
+            onWebsite: zod.ZodOptional<zod.ZodBoolean>;
         }, zod_v4_core.$strict>;
     };
     readonly "ldco-lessons.event_instructor_requests": {

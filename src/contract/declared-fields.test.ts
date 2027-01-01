@@ -9,6 +9,8 @@ import {
   DjfeedDjRequestsSchema,
   DjfeedDjSessionsSchema,
   DjfeedSessionReportsSchema,
+  LdcoEventsEventRegistrationsSchema,
+  LdcoEventsEventsSchema,
   LdcoDancesSchema,
   LdcoLessonsEventTemplatesSchema,
   LdcoLessonsEventTypesSchema,
@@ -62,11 +64,11 @@ test("inserting into an array element keeps the closing brace's indent", () => {
   assert.equal(applyDeclaredFields(next, { "playedTracks[].lesson": "z.string().optional()" }), next);
 });
 
-test("contract version is 0.31.0 and matches the lock", () => {
-  assert.equal(CONTRACT_VERSION, "0.31.0");
+test("contract version is 0.32.0 and matches the lock", () => {
+  assert.equal(CONTRACT_VERSION, "0.32.0");
   assert.equal(computeContractHash(), CONTRACT_HASH);
   const lock = JSON.parse(readFileSync("contract.lock.json", "utf8")) as { version: string };
-  assert.equal(lock.version, "0.31.0");
+  assert.equal(lock.version, "0.32.0");
 });
 
 test("dj_requests.lessonPhase is an optional string or null", () => {
@@ -407,4 +409,49 @@ test("instructor requests: older resolved claims, pending claims and new profile
   accept(LdcoReviewsVerifyUserInstructorSchema, { ...pending, kind: "claim", instructorId: "i1", note: "Not the other Ada" });
   reject(LdcoReviewsVerifyUserInstructorSchema, { ...pending, kind: "transfer" });
   reject(LdcoReviewsVerifyUserInstructorSchema, { ...pending, resolution: "maybe" });
+});
+
+test("ticketed events: price, add-ons and website settings (decision 34)", () => {
+  const before = {
+    _id: new ObjectId(),
+    slug: "int-line-dance-social-2026-11-21",
+    active: true,
+    createdAt: at,
+    shortTitle: "Intermediate Social",
+    title: "Intermediate Line Dance Social",
+    lessonEventId: "e1",
+  };
+  accept(LdcoEventsEventsSchema, before);
+  const full = {
+    ...before,
+    series: "intermediate-social",
+    description: "An afternoon of intermediate dances.",
+    priceCents: 2000,
+    addOns: [{ id: "bbq", name: "BBQ catering", priceCents: 1500, description: "Brother's BBQ" }, { id: "shirt", name: "T-shirt", priceCents: 0 }],
+    salesEnd: at,
+    onWebsite: true,
+  };
+  accept(LdcoEventsEventsSchema, full);
+  reject(LdcoEventsEventsSchema, { ...full, priceCents: -1 });
+  reject(LdcoEventsEventsSchema, { ...full, priceCents: 20.5 });
+  reject(LdcoEventsEventsSchema, { ...full, addOns: [{ id: "bbq", name: "BBQ", price: 15 }] });
+
+  const registration = {
+    _id: new ObjectId(),
+    address: null,
+    agreedToWaiver: true,
+    createdAt: at,
+    email: "a@example.com",
+    event: "int-line-dance-social-2026-11-21",
+    name: "Ada",
+    paymentMethod: "card",
+    paymentStatus: "paid",
+    phone: null,
+    requestToken: "t",
+    waiverSignature: "Ada",
+    waiverSignedAt: "2026-10-27",
+  };
+  accept(LdcoEventsEventRegistrationsSchema, { ...registration, catering: true });
+  accept(LdcoEventsEventRegistrationsSchema, { ...registration, addOns: ["bbq"], amountCents: 3500 });
+  reject(LdcoEventsEventRegistrationsSchema, { ...registration, addOns: [{ id: "bbq" }] });
 });
