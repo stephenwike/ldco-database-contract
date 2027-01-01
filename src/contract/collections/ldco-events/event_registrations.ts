@@ -30,6 +30,8 @@ export const LdcoEventsEventRegistrationsSchema = z.strictObject({
   updatedAt: bsonDate.optional(),
   catering: z.boolean().optional(),
   stripeSessionId: z.null().optional(),
+  addOns: z.array(z.string()).optional(), // declared in src/contract/declared-fields.ts
+  amountCents: z.number().int().nonnegative().optional(), // declared in src/contract/declared-fields.ts
 });
 
 export type LdcoEventsEventRegistrations = z.infer<typeof LdcoEventsEventRegistrationsSchema>;

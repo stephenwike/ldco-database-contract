@@ -10,7 +10,7 @@ var import_node_crypto = require("crypto");
 var import_zod97 = require("zod");
 
 // contract.lock.json
-var hash = "c24f59d56d276136036fa8cd0b8f58f82d7ed487bf5ffa6ab3dde01742276d5b";
+var hash = "7e42e95dd8fb9e7e0b7b37a87c3b317f22631929776acfb74b8aab0f61b18b39";
 var collections = {
   "bld.event_templates": "1df4e84dea2413051623a8d5118f26507f7dc8767233a154ade9d17b1ca093d9",
   "bld.event_types": "72df6b91d956eccc5eb094833bdd45135f175ac9697e3e878a7da9dd241d0cb2",
@@ -42,8 +42,8 @@ var collections = {
   "djfeed.session_reports": "0331e623f3705d65aca905fa43e43106e7f5d909d9b07fa8ffc993f7222e8a29",
   "djfeed.session_transactions": "dacf4f7565c4ebaf419112952955bd57ce9d5d61dca1b581696e10adc658cd9d",
   "djfeed.stripe_events": "931713a25924546920cd89698d1a840ba2e39ece9ccc26ab1a429641e3f0c061",
-  "ldco-events.event_registrations": "9ada86c41c046b78f0a94be5383829f356674e8686650315df11cd11dade95c3",
-  "ldco-events.events": "a48198e6c3fbd7e99ecdf21799b009af7bd68e1a40891b28bac0443bc4d3c879",
+  "ldco-events.event_registrations": "efda6871a7f150f9e817cb3fec9fa29fbb0daa22cb2a5d84f2c03f3ffd40718e",
+  "ldco-events.events": "851703a18680752516e75357c991c15fa89e9dcf4ada7242a79d5be77048eee4",
   "ldco-lessons.event_instructor_requests": "d6363771f4bb8324dad5e906d2526abf36977d274368ebad1962d6f5506714ed",
   "ldco-lessons.event_instructors": "45081600a6e8384f7079161a4d1e29e599c5ce05d59c122d9a371ce750064d52",
   "ldco-lessons.event_templates": "7bef5133ab79c4239ca5818d458f78af3bc3983922fb71691eb20cc43526da37",
@@ -110,7 +110,7 @@ var collections = {
 };
 
 // package.json
-var version = "0.31.0";
+var version = "0.32.0";
 
 // src/contract/collections/bld/event_templates.ts
 var import_zod2 = require("zod");
@@ -1046,7 +1046,11 @@ var LdcoEventsEventRegistrationsSchema = import_zod61.z.strictObject({
   })).optional(),
   updatedAt: bsonDate.optional(),
   catering: import_zod61.z.boolean().optional(),
-  stripeSessionId: import_zod61.z.null().optional()
+  stripeSessionId: import_zod61.z.null().optional(),
+  addOns: import_zod61.z.array(import_zod61.z.string()).optional(),
+  // declared in src/contract/declared-fields.ts
+  amountCents: import_zod61.z.number().int().nonnegative().optional()
+  // declared in src/contract/declared-fields.ts
 });
 
 // src/contract/collections/ldco-events/events.ts
@@ -1063,7 +1067,19 @@ var LdcoEventsEventsSchema = import_zod62.z.strictObject({
   // declared in src/contract/declared-fields.ts
   guaranteedList: import_zod62.z.array(import_zod62.z.strictObject({ key: import_zod62.z.string(), danceId: import_zod62.z.string().nullable(), displayName: import_zod62.z.string(), count: import_zod62.z.number(), requestors: import_zod62.z.array(import_zod62.z.string()), difficulty: import_zod62.z.string().nullable(), songName: import_zod62.z.string().nullable(), songArtist: import_zod62.z.string().nullable(), durationMs: import_zod62.z.number().nullable(), weightedScore: import_zod62.z.number().optional() })).nullable().optional(),
   // declared in src/contract/declared-fields.ts
-  playlistFinalized: import_zod62.z.boolean().optional()
+  playlistFinalized: import_zod62.z.boolean().optional(),
+  // declared in src/contract/declared-fields.ts
+  series: import_zod62.z.string().optional(),
+  // declared in src/contract/declared-fields.ts
+  description: import_zod62.z.string().optional(),
+  // declared in src/contract/declared-fields.ts
+  priceCents: import_zod62.z.number().int().nonnegative().optional(),
+  // declared in src/contract/declared-fields.ts
+  addOns: import_zod62.z.array(import_zod62.z.strictObject({ id: import_zod62.z.string(), name: import_zod62.z.string(), priceCents: import_zod62.z.number().int().nonnegative(), description: import_zod62.z.string().optional() })).optional(),
+  // declared in src/contract/declared-fields.ts
+  salesEnd: bsonDate.optional(),
+  // declared in src/contract/declared-fields.ts
+  onWebsite: import_zod62.z.boolean().optional()
   // declared in src/contract/declared-fields.ts
 });
 
