@@ -261,6 +261,21 @@ Decided 2026-11-21. Plan: line-dance-manager-admin `docs/phase-5-paywall.md` (th
 - **`ldco.stripe_events`**: the events the admin's webhook has handled, by event id. Not shared with `djfeed.stripe_events`, because Stripe sends the same event id to every endpoint, so a shared record would make the second endpoint skip it.
 - **Contract 0.31.0.** Two new collections, declared ahead of data (decision 25), and `paid` on `accessOf`; nothing else changed, so no app has to update.
 
+## 34. A ticketed event carries what the personal site sells: price, add-ons, when sales close
+Decided 2027-01-01. Plan: line-dance-manager-admin (the next Intermediate Social, set up entirely in the admin).
+
+- **Why.** The 2026-11-21 Intermediate Social's date, venue, prices, catering add-on and closing time were written into dance-folly-website's pages and APIs. Each new social meant editing code. Now the admin sets them and the site reads them.
+- **On `ldco-events.events`**, all optional, so existing events are unchanged:
+  - `priceCents`: the ticket, in cents, as Stripe takes it.
+  - `addOns`: `[{ id, name, priceCents, description? }]`, none, one or several. `id` is stable, so registrations keep pointing at the right one when the name changes.
+  - `description`: the page's text.
+  - `salesEnd`: when registration and payment close. Missing means when the schedule's event ends (decision 24).
+  - `onWebsite`: only `true` shows the event on the site, so an event can be set up and checked first.
+  - `series`: groups repeats of one event (`intermediate-social`). The site's series page goes to its next event on the site, and old links and email templates keep working.
+- **The slug isn't typed by the instructor.** The admin makes it from the title and date, and it never changes once made, so shared links keep working.
+- **On `ldco-events.event_registrations`**: `addOns` (the chosen add-on ids) and `amountCents` (the total charged). Registrations from before keep `catering`.
+- **Contract 0.32.0.** Optional fields only. Apps whose scope includes `ldco-events`: `line-dance-manager-admin` and `dance-folly-website`. Both must update to 0.32.0 before either writes the new fields (decision 2).
+
 ## Future considerations (not decided)
 
 ### A. Should `ObjectId` come back?
